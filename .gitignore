@@ -1,0 +1,4 @@
+datasets/
+logs/
+pretrained_encoders/
+checkpoints/
