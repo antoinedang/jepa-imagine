@@ -2,3 +2,6 @@ datasets/
 logs/
 pretrained_encoders/
 checkpoints/
+*.pth
+*.pth.tar
+*.pyc

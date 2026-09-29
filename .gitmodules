@@ -3,7 +3,7 @@
 	url = https://github.com/antoinedang/jepa-wms.git
 [submodule "robocasa"]
 	path = robocasa
-	url = https://github.com/Basile-Terv/robocasa.git
+	url = https://github.com/antoinedang/robocasa.git
 [submodule "robosuite"]
 	path = robosuite
-	url =  https://github.com/Basile-Terv/robosuite.git
+	url =  https://github.com/antoinedang/robosuite.git

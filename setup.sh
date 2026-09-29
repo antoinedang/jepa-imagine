@@ -11,14 +11,15 @@ cd jepa-wms
 # Optional: Install dev dependencies
 uv pip install -e ".[dev]" && cd ..
 
-sudo apt install python3-dev build-essential
+sudo apt install python3-dev build-essential libopengl0
+
+git submodule update --init --recursive
 
 # Install RoboSuite
-git clone https://github.com/Basile-Terv/robosuite.git && cd robosuite
+cd robosuite
 uv pip install -e . && cd ..
-
 # Install RoboCasa
-git clone https://github.com/Basile-Terv/robocasa.git && cd robocasa
+cd robocasa
 uv pip install -e .
 python robocasa/scripts/download_kitchen_assets.py   # Caution: Assets to be downloaded are around 20GB.
 python robocasa/scripts/setup_macros.py && cd ..
@@ -38,8 +39,24 @@ source ~/.bashrc && cd $JEPAWM_HOME/jepa-wms && python setup_macros.py && conda 
 
 python src/scripts/download_data.py --dataset robocasa
 
-# Single GPU
-python -m evals.main --fname <config.yaml> --debug
+# Single GPU eval final model from paper
+python -m evals.main \
+  --fname configs/evals/simu_env_planning/droid/jepa-wm/droid_L2_cem_sourcedset_H3_nas3_maxnorm01_ctxt2_gH3_r256_alpha0_ep64_decode.yaml \
+  --debug
 
-# Grid evaluation (sweep over hyperparameters or epoch checkpoints)
-python -m evals.simu_env_planning.run_eval_grid --env <env> --config <config.yaml>
+# download dinov3 pretrained encoders from https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/ and put into pretrained_encoders/dinov3/
+# download jepa-wm trained model from https://huggingface.co/facebook/jepa-wms/blob/main/jepa_wm_droid.pth.tar
+
+# Save a simulator-rendered video
+python visualize_robocasa_one_trajectory.py --agent expert --n 1
+
+# Optional: choose another available camera
+python visualize_robocasa_one_trajectory.py --agent expert --n 1 --render-camera robot0_frontview
+
+
+# render out an eval with a real vjepa agent
+python visualize_robocasa_one_trajectory.py \
+  --agent vjepa \
+  --eval-config configs/evals/simu_env_planning/rcasa_custom/jepa-wm/place_L2_cem_sourcedset_H3_nas1_maxnorm005_scaleact_repeat5_fskip5_max60_ctxt2.yaml \
+  --n 1 \
+  --device cuda:0
