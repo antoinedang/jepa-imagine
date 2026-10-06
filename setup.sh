@@ -1,3 +1,5 @@
+git submodule update --init --recursive
+
 # 1. Install uv (if not already installed)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
@@ -5,15 +7,13 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 conda create -n jepa-wms python=3.10 ffmpeg=7 -c conda-forge -y
 conda activate jepa-wms
 
-# 3. Clone and install
-git clone git@github.com:facebookresearch/jepa-wms.git
 cd jepa-wms
 # Optional: Install dev dependencies
-uv pip install -e ".[dev]" && cd ..
+uv pip install -e ".[dev]"
+# Install video generation deps
+pip install -e '.[video-generation]' && cd ..
 
 sudo apt install python3-dev build-essential libopengl0
-
-git submodule update --init --recursive
 
 # Install RoboSuite
 cd robosuite
