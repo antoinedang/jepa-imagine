@@ -24,17 +24,24 @@ Experiments should be driven by YAML only: generation settings, planning setting
 - Side-by-side videos + metrics (pixel MSE/PSNR, optional LPIPS, V-JEPA2 embedding distance)
 - Prompt construction from task/subtask YAML (`evals/video_generation/prompts.py`)
 - Multiple Diffusers profiles in `configs/video_generation/robocasa_pnp.yaml` (SVD smoke, CogVideoX, Wan, LTX)
-- Generated-goal planning path (`video_generation_path_planning`): last generated frame → `PlanEvaluator.eval(..., episode_override=...)` → CEM planner
+- Generated-goal planning path (`video_generation_path_planning`): generated frame → `PlanEvaluator.eval(..., episode_override=...)` → CEM planner
 - Outputs include `generated_goal.png`, `robot_path_following.mp4`, three-panel side-by-side
-- Smoke planning YAML: `robocasa_pnp_planning_smoke.yaml` (tiny CEM / short episode)
+- Smoke / paper / look-ahead wrappers under `configs/evals/video_generation_path_planning/`
+- Look-ahead goals + `advance_when_close` (PR: `jepa-wms` `#3`, branch `feat/generated-goal-lookahead`)
+
+## Norm stats (resolved)
+
+Paper RoboCasa planning config uses `normalize_action: false` → identity mean/std. Stats are **not** demo-derived and match DROID training. Do not treat norms as the blocker for a no-demo claim.
+
+Remaining HDF5 / demo-adjacent deps: episode start states + `env_info` (scene metadata), and `action_dim` from the dataset (env already knows 7 for `manip_only`). Defensible claim today: no expert **goal images** and no demo-derived norms; demos still used for episode init / metadata.
 
 ## Not done / next
 
-1. **Prompt fine-tuning** for better goal poses (ablate via YAML `prompt_template` copies; keep seed/episodes/profile fixed)
-2. **Intermediate-frame goals**: `select_generated_goal_frame()` currently hardcodes `generated_frames[-1]`; make offset / future-frame targeting YAML-configurable (e.g. frame +20)
-3. **Paper-budget evals** on RunPod with stronger video models; smoke configs are pipeline checks only
-4. **Stricter expert-free planning**: path still uses dataset for start sampling and planner action/proprio dims/norm stats; Phase 2 ideal is no HDF5 at runtime for goaling
-5. Keep generation YAML, planning YAML, and wrapper eval YAML independent and easy to swap
+1. **Prompt fine-tuning** (YAML `prompt_template` ablations; scaffold at `configs/video_generation/prompts/`)
+2. Merge look-ahead PR; tune `close_threshold` on real rollouts
+3. **Paper-budget evals** on RunPod with stronger video models
+4. Optional: dataset-free `Preprocessor` via `DATA_STATS["robocasa"]` + `action_dim` from env (small cleanup; norms already identity)
+5. Longer-term: episode init without HDF5 if pursuing a stronger no-demo claim
 
 ## Key entrypoints
 
@@ -44,6 +51,9 @@ python -m evals.main --fname configs/video_generation/robocasa_pnp.yaml --debug 
 
 # Generate + plan toward generated goal (smoke)
 python -m evals.main --fname configs/evals/video_generation_path_planning/robocasa_pnp.yaml --debug
+
+# Look-ahead 20 + advance-when-close
+python -m evals.main --fname configs/evals/video_generation_path_planning/robocasa_pnp_lookahead20.yaml --debug
 ```
 
 Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh`).
@@ -60,3 +70,4 @@ Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh`).
 - Simulator success stays environment-derived
 - Preserve planner `goal_obs` shape/contract (`prepare_obs` / `agent.set_goal`)
 - Prefer config changes over code for experiment sweeps
+- Keep planning `normalize_action: false` unless retraining with normalization
