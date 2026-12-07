@@ -13,20 +13,21 @@ Experiments should be driven by YAML only: generation settings, planning setting
 
 ## Repo layout
 
-- Parent: `jepa-imagine` → `https://github.com/antoinedang/jepa-imagine`
-- Submodules (also personal forks): `jepa-wms`, `robocasa`, `robosuite`
+- Parent: `jepa-imagine` → `https://github.com/antoinedang/jepa-imagine` (**private**)
+- Submodules (personal forks, public): `jepa-wms`, `robocasa`, `robosuite`
 - Core new code lives in `jepa-wms/evals/video_generation*`, configs under `jepa-wms/configs/video_generation/` and `jepa-wms/configs/evals/video_generation_path_planning/`
 - Local smoke models (e.g. SVD) are intentionally weak; real runs go to RunPod later
+- Agent map: root `AGENTS.md` (setup, entrypoints, guardrails, gotchas)
 
 ## Done
 
 - Expert-vs-generated video comparison eval (`video_generation_compare`)
 - Side-by-side videos + metrics (pixel MSE/PSNR, optional LPIPS, V-JEPA2 embedding distance)
 - Prompt construction from task/subtask YAML (`evals/video_generation/prompts.py`)
-- Multiple Diffusers profiles in `configs/video_generation/robocasa_pnp.yaml` (SVD smoke, CogVideoX, Wan, LTX)
+- Multiple Diffusers profiles in `configs/video_generation/robocasa_pnp.yaml` (SVD smoke, CogVideoX default, Wan, LTX)
 - Generated-goal planning path (`video_generation_path_planning`): last generated frame → `PlanEvaluator.eval(..., episode_override=...)` → CEM planner
 - Outputs include `generated_goal.png`, `robot_path_following.mp4`, three-panel side-by-side
-- Smoke planning YAML: `robocasa_pnp_planning_smoke.yaml` (tiny CEM / short episode)
+- Smoke planning overrides: `robocasa_pnp_planning_smoke.yaml` (tiny CEM / short episode); wrapper `robocasa_pnp.yaml` already points at it (there is no separate `robocasa_pnp_smoke.yaml`)
 
 ## Not done / next
 
@@ -39,14 +40,14 @@ Experiments should be driven by YAML only: generation settings, planning setting
 ## Key entrypoints
 
 ```bash
-# Comparison only
+# Comparison only (SVD ignores text prompts; laptop smoke)
 python -m evals.main --fname configs/video_generation/robocasa_pnp.yaml --debug --eval-episodes 1 --video-model-profile svd
 
-# Generate + plan toward generated goal (smoke)
+# Generate + plan toward generated goal (wrapper uses smoke planner YAML)
 python -m evals.main --fname configs/evals/video_generation_path_planning/robocasa_pnp.yaml --debug
 ```
 
-Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh`).
+Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh` / `AGENTS.md`). Path planning requires CUDA.
 
 ## Guardrails
 
@@ -54,3 +55,4 @@ Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh`).
 - Simulator success stays environment-derived
 - Preserve planner `goal_obs` shape/contract (`prepare_obs` / `agent.set_goal`)
 - Prefer config changes over code for experiment sweeps
+- Every change: own branch + PR for review (do not push straight to `main`)
