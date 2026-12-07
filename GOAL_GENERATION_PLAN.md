@@ -1,39 +1,48 @@
 # Goal Generation Plan
 
-Goal: generate the goal observation with a video model, while using the expert final state only as a grounding signal for the target/success condition.
+Goal: evaluate pretrained image-and-text-to-video models as robot task imagers, then use generated video as the goal observation for V-JEPA world-model planning — aiming for paper-comparable RoboCasa results without expert demonstration images as goals.
 
-Core idea:
-- the video model produces the visual goal, not the full state target
-- the expert final state is still useful as a fallback/grounding signal because it gives a valid success criterion when the generated video is imperfect
-- the generated goal must still fit the same interface as normal goal observations
+## Phase 1: Expert-vs-Generated Comparison — DONE
 
-Where it matters:
-- [evals/simu_env_planning/planning/plan_evaluator.py](evals/simu_env_planning/planning/plan_evaluator.py)
-- `PlanEvaluator.set_episode()` builds `init_obs`, `goal_obs`, `expert_obses`
-- `PlanEvaluator.eval()` calls `agent.set_goal(...)`
+RoboCasa PnP comparison eval + shared `video_generation` config:
 
-Current target path:
-1. confirm expert goal baseline works
-2. add an explicit `imagine` / generative goal branch
-3. generate a goal observation with the right shape and dtype
-4. ensure `prepare_obs(...)` and `agent.set_goal(...)` accept it
-5. run a short eval to check logs, distances, and success metrics
+1. sample an expert trajectory and its initial simulator state
+2. restore that state in RoboCasa and render the conditioning image
+3. build a prompt from the task and subtask (YAML-templated)
+4. generate video from simulator image + prompt only (expert frames are references, not model inputs)
+5. compare generated vs demonstration: side-by-side MP4s + metrics
 
-Rules:
-- do not break the planner contract: `goal_obs["visual"]` and `goal_obs["proprio"]` must match the model input shape
-- default to expert final state if generation is unstable or mismatched
-- keep the first implementation simple; do not redesign the planner before the integration works
+Config: `jepa-wms/configs/video_generation/robocasa_pnp.yaml`  
+Docs: `jepa-wms/evals/video_generation/README.md`
 
-Checkpoint list:
-- [ ] expert final observation is a valid goal
-- [ ] expert final state is stored as `self.state_g`
-- [ ] generated goal has correct visual/proprio shape
-- [ ] `agent.set_goal(...)` accepts it
-- [ ] eval loop runs end-to-end with generated goal
-- [ ] metrics remain interpretable against expert baseline
+## Phase 2: Generated-Goal Planning — DONE (final-frame only)
 
-Definition of done:
-- generative goal path runs without crashing
-- goal observation matches expected schema
-- expert final state remains the stable anchor
-- planner evaluates against a valid generated goal
+`video_generation_path_planning` runs comparison then plans toward the last generated frame via `PlanEvaluator.eval(..., episode_override=...)`.
+
+- Wrapper: `configs/evals/video_generation_path_planning/robocasa_pnp.yaml`
+- Smoke planner overrides: `robocasa_pnp_planning_smoke.yaml`
+- Goal selection: `select_generated_goal_frame()` → currently `generated_frames[-1]`
+
+Still open relative to the stricter Phase 2 rules:
+
+- planning still loads the dataset for start sampling and action/proprio dims / normalization stats
+- generated-goal mode is not yet proven with dataset access fully disabled
+
+## Phase 3: Experimentation & Quality — NEXT
+
+1. Fine-tune generation prompts for usable goal poses (YAML prompt ablations)
+2. YAML-configurable intermediate-frame goals (e.g. target frame at horizon H, not only endpoint)
+3. Keep experiments YAML-composable: generation / planning / eval wrapper as separate files
+4. RunPod paper-budget sweeps with stronger video models; local SVD/smoke is pipeline-only
+5. Match or approach paper success rates on the same RoboCasa evals
+
+## Verification
+
+- [ ] One-episode comparison: inspect conditioning, expert, generated, side-by-side
+- [ ] Metrics/metadata written per episode and aggregate
+- [ ] Same starts/seeds across model profiles
+- [ ] End-to-end generated-goal smoke path (tiny CEM) completes
+- [ ] Generated-goal eval with dataset access disabled for goaling
+- [ ] Simulator success remains environment-derived
+- [ ] Intermediate-frame goal selection configurable from YAML
+- [ ] Paper-budget RunPod results vs expert-goal baseline
