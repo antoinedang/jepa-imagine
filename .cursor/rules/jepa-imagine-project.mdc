@@ -48,6 +48,12 @@ python -m evals.main --fname configs/evals/video_generation_path_planning/roboca
 
 Run from `jepa-wms` with `JEPAWM_*` env vars set (see `setup.sh`).
 
+## Workflow
+
+- Do **not** push straight to `main`. Use feature branches and open PRs for review.
+- Core implementation PRs live in `jepa-wms`; workspace/docs/setup PRs in `jepa-imagine`.
+- Keep generation YAML, planning YAML, and eval-wrapper YAML independently swappable.
+
 ## Guardrails
 
 - Do not silently fall back from generated goals to expert goals
