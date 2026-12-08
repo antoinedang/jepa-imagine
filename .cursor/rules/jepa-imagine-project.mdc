@@ -15,62 +15,50 @@ Experiments should be driven by YAML only: generation settings, planning setting
 
 - Parent: `jepa-imagine` → `https://github.com/antoinedang/jepa-imagine`
 - Submodules (also personal forks): `jepa-wms`, `robocasa`, `robosuite`
-- Core new code: `jepa-wms/evals/video_generation*`, configs under `configs/video_generation/` and `configs/evals/video_generation_path_planning/`
-- Local smoke models (e.g. SVD) are weak; real runs → RunPod
-- Python/runtime: WSL conda env `jepa-wms` at `/home/adangeard/miniconda3/envs/jepa-wms/bin/python`
+- Core new code: `jepa-wms/evals/video_generation*`
+- Local smoke: WSL conda `jepa-wms` at `/home/adangeard/miniconda3/envs/jepa-wms/bin/python`
+- RunPod: Network Volume at `/workspace` + `scripts/runpod_*.sh` (conda env cached on volume)
 
 ## Open PRs (keep updated)
 
-### jepa-wms
-- [#3](https://github.com/antoinedang/jepa-wms/pull/3) — look-ahead goals + composable YAMLs (`feat/generated-goal-lookahead`) **active**
-- [#2](https://github.com/antoinedang/jepa-wms/pull/2) — retrospective: generated-goal path planning
-- [#1](https://github.com/antoinedang/jepa-wms/pull/1) — retrospective: video vs expert comparison
+- Prefer none on `main` after merges; open feature PRs as needed.
+- Recent landed: look-ahead, RunPod paths/bootstrap, agent notes.
 
-### jepa-imagine
-- [#3](https://github.com/antoinedang/jepa-imagine/pull/3) — agent notes / PR workflow
-- [#2](https://github.com/antoinedang/jepa-imagine/pull/2) — retrospective: workspace docs
-- [#1](https://github.com/antoinedang/jepa-imagine/pull/1) — AGENTS.md / project rule
+## Done vs testing
 
-## Done
+- Video compare + generated-goal planning + smoke/paper/look-ahead YAMLs
+- Look-ahead + `advance_when_close` (MPC objective-aligned); unit tests pass in WSL
+- RunPod bootstrap with volume-cached conda env
+- Laptop SVD compare smoke succeeded; **full path-planning GPU e2e** still pending (RunPod)
 
-- Video compare eval, side-by-side + metrics, YAML Diffusers profiles, prompt templates
-- Generated-goal planning path + smoke/paper wrappers
-- Look-ahead + `advance_when_close` (in PR #3, not merged yet)
-- Norm stats: identity under paper config (`normalize_action: false`) — not demo-derived
+## Demo / data note
 
-## Demo / data dependencies (precise)
+Eval claim: no expert **goal images**; norms are identity (`normalize_action: false`). AC/JEPA-WM used ~62h unlabeled DROID teleop. Episode init may still sample HDF5 starts for paper-matched scenes (optional; `env.reset()` possible).
 
-| Piece | Needs RoboCasa HDF5 at eval? | Notes |
-|---|---|---|
-| Goal image | No | From video model |
-| Action/proprio norms | No | Identity; matches DROID training |
-| `action_dim` | No | Hyperparam / `env.action_dim` (7 manip_only) |
-| Start pose / scene | Currently yes, not required in principle | Code restores MuJoCo `states[0]` from a sampled traj for fair paper-matched starts; could use `env.reset()` instead |
-| `env_info` | Same as start | HDF5 bundle: `model_xml`, `ep_meta`, `meta_data_info` (object layouts, task segments, `goal_obj_pos`) so `env.prepare` rebuilds that exact kitchen. Random reset → no `env_info` |
+## Next
 
-**Training (separate from eval claim):** AC / JEPA-WM action-conditioned predictors were post-trained on DROID teleop (~62h video, ~23k trajs). Unlabeled for task/reward/success, but it *is* robot interaction data — not RoboCasa expert goal images.
+1. Prompt ablations (cheap compare metrics → then planning success)
+2. Freeze prompt; sweep look-ahead / final-frame via task eval
+3. RunPod smoke then paper-budget planning runs
+4. Google Doc limitations as follow-on projects (doc still needs share/login)
 
-Defensible eval claim: no expert **goal images**; optional remaining choice is whether episode init comes from dataset or `env.reset()`.
-
-## Not done / next
-
-1. Prompt fine-tuning (YAML ablations; scaffold under `configs/video_generation/prompts/`)
-2. Merge look-ahead PR; tune `close_threshold` on real rollouts
-3. Paper-budget RunPod evals
-4. Optional cleanup: `action_dim` from env; dataset-free `Preprocessor` via `DATA_STATS`
-5. Optional: `env.reset()` init path if you want zero RoboCasa HDF5 at eval
-
-## Key entrypoints
+## Key commands
 
 ```bash
-# from jepa-wms in WSL, conda activate jepa-wms
-python -m evals.main --fname configs/video_generation/robocasa_pnp.yaml --debug --eval-episodes 1 --video-model-profile svd
-python -m evals.main --fname configs/evals/video_generation_path_planning/robocasa_pnp.yaml --debug
-python -m evals.main --fname configs/evals/video_generation_path_planning/robocasa_pnp_lookahead20.yaml --debug
+# WSL tests
+cd jepa-wms && python -m pytest tests/test_generated_goal_schedule.py tests/test_video_generation.py -q
+
+# Laptop SVD compare smoke
+python -m evals.main --fname configs/video_generation/robocasa_pnp_laptop_smoke.yaml --debug
+
+# RunPod
+bash scripts/runpod_bootstrap.sh
+bash scripts/runpod_run_eval.sh smoke
+bash scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
 ```
 
-## Workflow / guardrails
+## Guardrails
 
-- Feature branches + PRs; no direct `main` pushes
-- No silent fallback to expert goals; sim success stays env-derived
-- Prefer YAML for experiment sweeps; keep `normalize_action: false` unless retraining
+- Feature branches + PRs; no direct `main`
+- No silent expert-goal fallback; keep `normalize_action: false`
+- Prefer YAML for sweeps

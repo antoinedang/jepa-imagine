@@ -1,6 +1,6 @@
 # JEPA Imagine
 
-This workspace combines V-JEPA world-model planning with RoboCasa simulation and trajectory visualization. See [setup.sh](setup.sh) for environment and dependency setup.
+This workspace combines V-JEPA world-model planning with RoboCasa simulation and trajectory visualization. See [setup.sh](setup.sh) for local/WSL setup, and [docs/runpod.md](docs/runpod.md) for RunPod (Network Volume + cached conda env).
 
 ## RoboCasa Playback
 
