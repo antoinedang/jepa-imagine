@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Idempotent RunPod bootstrap for JEPA Imagine (plan A).
+# Idempotent Runpod bootstrap for JEPA Imagine (plan A).
 #
 # Caches the conda env + pip/uv/HF/torch caches on the Network Volume so a new
 # pod only reinstalls when dependency fingerprints change.
 #
-# Usage (on a RunPod PyTorch template with volume at /workspace):
-#   bash /workspace/jepa-imagine/scripts/runpod_bootstrap.sh
-#   # or clone first:
-#   git clone --recurse-submodules https://github.com/antoinedang/jepa-imagine.git /workspace/jepa-imagine
+# Required for a clean machine:
+#   GH_TOKEN / GITHUB_TOKEN  — parent repo antoinedang/jepa-imagine is private
+#   HF_TOKEN                 — facebook/jepa-wms dataset (+ optional gated video models)
+# Optional:
+#   DINOV3_VITL_URL          — Meta gated DINOv3 ViT-L weight URL (else upload weights)
+#   JEPA_WM_CKPT_URL         — override JEPA-WM checkpoint URL
+#
+# Usage (on a Runpod PyTorch template with volume at /workspace):
+#   export GH_TOKEN=... HF_TOKEN=...
 #   bash /workspace/jepa-imagine/scripts/runpod_bootstrap.sh
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-# Prefer the repo that contains this script (works even if JEPA_WORKSPACE differs).
 export JEPA_IMAGINE_ROOT="${JEPA_IMAGINE_ROOT:-$REPO_ROOT}"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/runpod_env.sh"
@@ -22,6 +26,23 @@ export JEPAWM_HOME="$JEPA_IMAGINE_ROOT"
 MARKER_FILE="$JEPA_WORKSPACE/.jepa_imagine_bootstrap_stamp"
 CKPT_URL="${JEPA_WM_CKPT_URL:-https://dl.fbaipublicfiles.com/jepa-wms/droid_jepa-wm_noprop.pth.tar}"
 CKPT_PATH="$JEPAWM_CKPT/jepa_wm_droid.pth.tar"
+MIN_CKPT_BYTES=1000000000
+DINO_WEIGHT_NAME="dinov3_vitl16_pretrain_lvd1689m-7c1da9a5.pth"
+DINO_WEIGHT_PATH="$JEPAWM_OSSCKPT/dinov3/$DINO_WEIGHT_NAME"
+
+github_token() {
+  echo "${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+}
+
+clone_url() {
+  local token
+  token="$(github_token)"
+  if [[ -n "$token" ]]; then
+    echo "https://x-access-token:${token}@github.com/antoinedang/jepa-imagine.git"
+  else
+    echo "https://github.com/antoinedang/jepa-imagine.git"
+  fi
+}
 
 fingerprint_deps() {
   JEPAWM_HOME="$JEPA_IMAGINE_ROOT" python - <<'PY'
@@ -45,10 +66,40 @@ print(digest.hexdigest()[:24])
 PY
 }
 
+file_size() {
+  local path="$1"
+  if [[ -f "$path" ]]; then
+    stat -c%s "$path" 2>/dev/null || stat -f%z "$path"
+  else
+    echo 0
+  fi
+}
+
+download_with_min_size() {
+  local url="$1"
+  local dest="$2"
+  local min_bytes="$3"
+  local tmp="${dest}.partial"
+  mkdir -p "$(dirname "$dest")"
+  echo "Downloading $url → $dest"
+  wget -c "$url" -O "$tmp"
+  local bytes
+  bytes="$(file_size "$tmp")"
+  if [[ "$bytes" -lt "$min_bytes" ]]; then
+    echo "ERROR: download too small ($bytes < $min_bytes bytes): $url" >&2
+    rm -f "$tmp"
+    return 1
+  fi
+  mv -f "$tmp" "$dest"
+}
+
 ensure_repo() {
   if [[ ! -d "$JEPA_IMAGINE_ROOT/.git" ]]; then
     echo "Cloning jepa-imagine into $JEPA_IMAGINE_ROOT ..."
-    git clone --recurse-submodules https://github.com/antoinedang/jepa-imagine.git "$JEPA_IMAGINE_ROOT"
+    if [[ -z "$(github_token)" ]]; then
+      echo "WARN: GH_TOKEN/GITHUB_TOKEN unset; private clone of antoinedang/jepa-imagine will fail." >&2
+    fi
+    git clone --recurse-submodules "$(clone_url)" "$JEPA_IMAGINE_ROOT"
   else
     echo "Repo present at $JEPA_IMAGINE_ROOT"
     git -C "$JEPA_IMAGINE_ROOT" submodule update --init --recursive
@@ -60,8 +111,12 @@ ensure_system_packages() {
   if command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update -y
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      python3-dev build-essential libopengl0 git curl wget ffmpeg \
-      libgl1-mesa-glx libglib2.0-0 || true
+      python3-dev build-essential git curl wget ffmpeg \
+      libglib2.0-0 libgl1 libopengl0 \
+      || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      python3-dev build-essential git curl wget ffmpeg \
+      libglib2.0-0 libgl1-mesa-glx libopengl0 \
+      || true
   fi
 }
 
@@ -90,7 +145,7 @@ ensure_conda_env() {
     # shellcheck disable=SC1091
     source "$(conda info --base)/etc/profile.d/conda.sh"
   fi
-  conda create -y -p "$JEPA_CONDA_ENV" python=3.10 ffmpeg=7 -c conda-forge
+  conda create -y -p "$JEPA_CONDA_ENV" python=3.10 ffmpeg -c conda-forge
 }
 
 activate_env() {
@@ -111,6 +166,11 @@ install_python_packages() {
   ensure_uv
   export PATH="$HOME/.local/bin:$PATH"
 
+  if [[ -n "${HF_TOKEN:-}" ]]; then
+    export HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+    huggingface-cli login --token "$HF_TOKEN" --add-to-git-credential 2>/dev/null || true
+  fi
+
   echo "Installing jepa-wms (+ video-generation) ..."
   cd jepa-wms
   uv pip install -e ".[dev]"
@@ -128,8 +188,35 @@ install_python_packages() {
   cd ..
 }
 
+ensure_dinov3() {
+  local dinov3_dir="$JEPA_IMAGINE_ROOT/dinov3"
+  if [[ ! -f "$dinov3_dir/hubconf.py" ]]; then
+    echo "Cloning facebookresearch/dinov3 into $dinov3_dir ..."
+    rm -rf "$dinov3_dir"
+    git clone --depth 1 https://github.com/facebookresearch/dinov3.git "$dinov3_dir"
+  else
+    echo "DINOv3 hub repo present: $dinov3_dir"
+  fi
+
+  mkdir -p "$(dirname "$DINO_WEIGHT_PATH")"
+  if [[ -f "$DINO_WEIGHT_PATH" ]] && [[ "$(file_size "$DINO_WEIGHT_PATH")" -gt 500000000 ]]; then
+    echo "DINOv3 weights present: $DINO_WEIGHT_PATH"
+    return 0
+  fi
+  if [[ -n "${DINOV3_VITL_URL:-}" ]]; then
+    download_with_min_size "$DINOV3_VITL_URL" "$DINO_WEIGHT_PATH" 500000000
+    return 0
+  fi
+  # Not a broken local install — Meta gates the file. Existing machines that already
+  # ran setup have this under pretrained_encoders/dinov3/; fresh pods need upload/URL.
+  echo "ERROR: DINOv3 ViT-L weights missing at $DINO_WEIGHT_PATH" >&2
+  echo "  These weights are Meta-gated (same as upstream JEPA-WM). On a machine that" >&2
+  echo "  already works locally, copy pretrained_encoders/dinov3/$DINO_WEIGHT_NAME here," >&2
+  echo "  or set DINOV3_VITL_URL from https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/" >&2
+  return 1
+}
+
 ensure_assets() {
-  # Kitchen assets (~20GB) — skip if already on volume.
   local assets_dir="$HOME/.robocasa"
   if [[ -d "$JEPA_WORKSPACE/robocasa_assets" ]]; then
     mkdir -p "$HOME"
@@ -148,22 +235,28 @@ ensure_assets() {
     ln -sfn "$JEPA_WORKSPACE/robocasa_assets" "$HOME/.robocasa" 2>/dev/null || true
   fi
 
-  if [[ ! -f "$CKPT_PATH" ]]; then
-    echo "Downloading JEPA-WM DROID checkpoint → $CKPT_PATH"
-    wget -c "$CKPT_URL" -O "$CKPT_PATH"
+  if [[ "$(file_size "$CKPT_PATH")" -lt "$MIN_CKPT_BYTES" ]]; then
+    download_with_min_size "$CKPT_URL" "$CKPT_PATH" "$MIN_CKPT_BYTES"
   else
-    echo "Checkpoint already on volume: $CKPT_PATH"
+    echo "Checkpoint already on volume: $CKPT_PATH ($(file_size "$CKPT_PATH") bytes)"
   fi
 
-  if [[ ! -d "$JEPAWM_DSET/robocasa" ]] && [[ -z "$(ls -A "$JEPAWM_DSET" 2>/dev/null || true)" ]]; then
+  if [[ ! -d "$JEPAWM_DSET/robocasa" ]]; then
+    if [[ -z "${HF_TOKEN:-}" ]]; then
+      echo "ERROR: RoboCasa dataset missing and HF_TOKEN unset (facebook/jepa-wms is gated)." >&2
+      return 1
+    fi
     echo "Downloading RoboCasa eval dataset into $JEPAWM_DSET ..."
     cd "$JEPA_IMAGINE_ROOT/jepa-wms"
-    python src/scripts/download_data.py --dataset robocasa || {
-      echo "WARN: dataset download failed or needs manual setup; continuing."
-    }
+    export HUGGING_FACE_HUB_TOKEN="$HF_TOKEN"
+    python src/scripts/download_data.py --dataset robocasa
     cd "$JEPA_IMAGINE_ROOT"
+    [[ -d "$JEPAWM_DSET/robocasa" ]] || {
+      echo "ERROR: dataset download did not produce $JEPAWM_DSET/robocasa" >&2
+      return 1
+    }
   else
-    echo "Dataset directory non-empty — skipping robocasa download"
+    echo "Dataset directory present — skipping robocasa download"
   fi
 }
 
@@ -176,21 +269,19 @@ write_macros() {
 print_ready() {
   cat <<EOF
 
-=== JEPA Imagine RunPod ready ===
+=== JEPA Imagine Runpod ready ===
 Volume workspace : $JEPA_WORKSPACE
 Conda env        : $JEPA_CONDA_ENV
 Repo             : $JEPA_IMAGINE_ROOT
 Checkpoint       : $CKPT_PATH
+DINOv3 weights   : $DINO_WEIGHT_PATH
 
 Next:
-  source $JEPA_IMAGINE_ROOT/scripts/runpod_env.sh
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_preflight.sh
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh smoke
-  # or paper budget:
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh prompt-compare-outcome --video-model-profile wan22_ti2v_5b
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh paper-expert
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
-
-DINOv3 weights (if planning fails to load the encoder): place under
-  $JEPAWM_OSSCKPT/dinov3/
-See https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/
 EOF
 }
 
@@ -220,6 +311,7 @@ main() {
   fi
 
   write_macros
+  ensure_dinov3
   ensure_assets
   write_macros
   print_ready
