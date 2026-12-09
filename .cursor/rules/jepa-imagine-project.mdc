@@ -37,10 +37,10 @@ Eval claim: no expert **goal images**; norms are identity (`normalize_action: fa
 
 ## Next
 
-1. Runpod provision (`scripts/runpod_provision.sh`) once API key + GH/HF tokens are available
-2. Prompt ablation screen via DTW V-JEPA distance (`prompt-compare-*` presets)
-3. `paper-expert` baseline, then generated-goal paper CEM
-4. Freeze best prompt; sweep look-ahead / final-frame via task success
+1. Runpod provision on **A40/4090-class** (not required A100): `scripts/runpod_provision.sh`
+2. Model screen then prompt screen via DTW (`model-compare` / `prompt-compare-*`, 8 eps)
+3. `paper-expert` then generated-goal paper CEM (`runpod`) — decode off, CEM 15×300 fixed
+4. Freeze best prompt; `lookahead5|10|20` via task success
 
 ## Key commands
 
@@ -54,9 +54,11 @@ python -m evals.main --fname configs/video_generation/robocasa_pnp_laptop_smoke.
 # Runpod (from laptop; needs RUNPOD_API_KEY GH_TOKEN HF_TOKEN)
 bash scripts/runpod_provision.sh --smoke
 # on pod:
-bash scripts/runpod_run_eval.sh prompt-compare-outcome --video-model-profile wan22_ti2v_5b
-bash scripts/runpod_run_eval.sh paper-expert --eval-episodes 8
+bash scripts/runpod_run_eval.sh model-compare --video-model-profile wan22_ti2v_5b
+bash scripts/runpod_run_eval.sh prompt-compare-physics --video-model-profile wan22_ti2v_5b
+bash scripts/runpod_run_eval.sh paper-expert
 bash scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
+bash scripts/runpod_run_eval.sh lookahead20 --video-model-profile wan22_ti2v_5b
 ```
 
 ## Guardrails

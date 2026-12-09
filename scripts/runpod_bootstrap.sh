@@ -279,9 +279,11 @@ DINOv3 weights   : $DINO_WEIGHT_PATH
 Next:
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_preflight.sh
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh smoke
-  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh prompt-compare-outcome --video-model-profile wan22_ti2v_5b
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh model-compare --video-model-profile wan22_ti2v_5b
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh prompt-compare-physics --video-model-profile wan22_ti2v_5b
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh paper-expert
   bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
+  bash $JEPA_IMAGINE_ROOT/scripts/runpod_run_eval.sh lookahead20 --video-model-profile wan22_ti2v_5b
 EOF
 }
 
