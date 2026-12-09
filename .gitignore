@@ -2,6 +2,11 @@ datasets/
 logs/
 pretrained_encoders/
 checkpoints/
+dinov3/                 # cloned by init.sh from facebookresearch/dinov3
 *.pth
 *.pth.tar
 *.pyc
+jepa_wm_droid.pth.tar   # optional repo-root copy; prefer checkpoints/
+.env
+.env.*
+!.env.example

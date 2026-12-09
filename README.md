@@ -1,22 +1,126 @@
 # JEPA Imagine
 
-This workspace combines V-JEPA world-model planning with RoboCasa simulation and trajectory visualization. See [setup.sh](setup.sh) for local/WSL setup, and [docs/runpod.md](docs/runpod.md) for RunPod (Network Volume + cached conda env).
+Replace expert demonstration **goal images** in V-JEPA / JEPA-WM RoboCasa planning with frames from a video generation model that imagines the task. Experiments are YAML-driven (generation, planning, and eval wrappers as separate configs).
 
-## RoboCasa Playback
+- Parent repo: [antoinedang/jepa-imagine](https://github.com/antoinedang/jepa-imagine)
+- Core code: `jepa-wms/evals/video_generation*`
+- Submodules: `jepa-wms`, `robocasa`, `robosuite`
 
-Save expert dataset playback as a video:
+## Quick start (anyone)
+
+From a Linux / WSL machine with conda:
 
 ```bash
-python visualize_robocasa_one_trajectory.py --agent expert --n 1
+git clone --recurse-submodules https://github.com/antoinedang/jepa-imagine.git
+cd jepa-imagine
+
+# Hugging Face token: needed for the gated RoboCasa dataset (and some video models).
+# Create one at https://huggingface.co/settings/tokens after accepting
+# https://huggingface.co/datasets/facebook/jepa-wms
+export HF_TOKEN=hf_...
+
+bash init.sh
+conda activate jepa-wms
 ```
 
-## VJEPA Local Screening
+`init.sh` is idempotent. It installs deps, downloads the public JEPA-WM DROID checkpoint, clones the DINOv3 hub repo, pulls RoboCasa kitchen assets + eval data (with `HF_TOKEN`), and writes `JEPAWM_*` env vars.
 
-The original evaluation YAML is configured for 15 CEM iterations, 300 candidates, a 60-step episode, and `action_skip: 5`. With one planned action repeated across five environment steps, that is up to 12 planning calls per episode. At the observed rate of about 271 seconds per model rollout step, one planning call is about 3 hours 23 minutes and one full episode about 40 hours 39 minutes. These are rough estimates; hardware, plots, and setup affect runtime.
+### One gated weight you must place by hand
 
-### Pipeline Smoke Test
+DINOv3 **ViT-L** backbone weights are gated by Meta (same as upstream JEPA-WM). Request them at [DINOv3 downloads](https://ai.meta.com/resources/models-and-libraries/dinov3-downloads/), then either:
 
-This uses the evaluator's built-in quick-debug overrides (2 iterations, 2 candidates, one episode). Run from `jepa-wms`:
+```bash
+# put the file here (name must match):
+mkdir -p pretrained_encoders/dinov3
+# dinov3_vitl16_pretrain_lvd1689m-7c1da9a5.pth → pretrained_encoders/dinov3/
+```
+
+or re-run with the URL from Meta’s email:
+
+```bash
+DINOV3_VITL_URL='https://...' bash init.sh
+```
+
+Planning evals need those weights. Prompt-ablation **compare-only** (V-JEPA DTW distance) does not.
+
+### Sanity checks
+
+```bash
+cd jepa-wms
+python -m pytest tests/test_video_generation.py tests/test_generated_goal_schedule.py -q
+
+# Laptop / small-GPU video compare smoke (SVD)
+python -m evals.main --fname configs/video_generation/robocasa_pnp_laptop_smoke.yaml --debug
+```
+
+## Layout after setup
+
+```text
+jepa-imagine/
+  jepa-wms/                 # world model + video-generation evals
+  robocasa/ robosuite/      # sim
+  dinov3/                   # local torch.hub checkout (cloned by init.sh)
+  datasets/                 # JEPAWM_DSET (RoboCasa HDF5)
+  checkpoints/              # jepa_wm_droid.pth.tar (~2.6GB)
+  pretrained_encoders/      # DINOv3 .pth weights
+  logs/                     # JEPAWM_LOGS
+  scripts/runpod_*.sh       # Runpod provision / bootstrap / eval
+  docs/runpod.md
+```
+
+Env vars (also appended to `~/.bashrc` by `init.sh`):
+
+| Variable | Default |
+|---|---|
+| `JEPAWM_HOME` | repo root |
+| `JEPAWM_DSET` | `$JEPAWM_HOME/datasets` |
+| `JEPAWM_LOGS` | `$JEPAWM_HOME/logs` |
+| `JEPAWM_CKPT` | `$JEPAWM_HOME/checkpoints` |
+| `JEPAWM_OSSCKPT` | `$JEPAWM_HOME/pretrained_encoders` |
+
+## Experiment loop
+
+1. **Prompt ablation (compare-only)** — minimize DTW-aligned V-JEPA distance vs the expert demo (`vjepa2_dtw_cosine_distance` / `prompt_ablation_score`).
+2. **Paper expert baseline** — JEPA-WM place CEM with expert goals.
+3. **Generated-goal planning** — same planner, goals from the frozen prompt’s video (`look_ahead: -1` first).
+4. **Look-ahead sweep** — freeze prompt; vary look-ahead / advance-when-close; score simulator task success.
+
+Details and YAML tables: [`jepa-wms/evals/video_generation/README.md`](jepa-wms/evals/video_generation/README.md).
+
+### Prompt ablation metric (DTW)
+
+For each video we sample frames, embed each with V-JEPA, then run **Dynamic Time Warping** on the matrix of **cosine distances** between expert and generated frame embeddings. DTW finds a monotonic alignment that can stretch/compress time (speed changes, pauses) while preserving order. The reported score is mean cosine distance along that path — lower is better. This is the standard video-alignment approach (same family as OTAM / Soft-DTW video work), not a custom invention.
+
+```bash
+# On a GPU machine / Runpod after setup:
+bash scripts/runpod_run_eval.sh prompt-compare-outcome --video-model-profile wan22_ti2v_5b
+bash scripts/runpod_run_eval.sh prompt-compare-contact --video-model-profile wan22_ti2v_5b
+```
+
+## Runpod
+
+Full guide: [`docs/runpod.md`](docs/runpod.md).
+
+```bash
+export RUNPOD_API_KEY=...
+export GH_TOKEN=...          # if this parent repo is private
+export HF_TOKEN=...
+export RUNPOD_DATACENTER=US-KS-2   # first volume create
+bash scripts/runpod_provision.sh --smoke
+```
+
+On the pod:
+
+```bash
+bash scripts/runpod_preflight.sh
+bash scripts/runpod_run_eval.sh smoke
+bash scripts/runpod_run_eval.sh paper-expert --eval-episodes 8
+bash scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
+```
+
+## Expert-goal planning (laptop screening)
+
+Legacy expert-goal CEM smoke (not the generated-video path):
 
 ```bash
 conda activate jepa-wms
@@ -26,37 +130,14 @@ python -m evals.main \
   --debug --devices cuda:0 --eval-episodes 1 --quick-preview
 ```
 
-This checks model loading, simulator rollout, and output generation. It is not a performance evaluation.
-
-### Five-Episode Pilot
-
-The dedicated [local screening config](jepa-wms/configs/evals/simu_env_planning/rcasa_custom/jepa-wm/place_L2_cem_sourcedset_H3_nas1_maxnorm005_scaleact_repeat5_fskip5_max60_ctxt2_local_screen.yaml) keeps the original checkpoint, task, horizon, and action skip, but reduces CEM to 3 iterations, 32 candidates, and 8 elites. It evaluates five episodes, stops after success, and keeps optional plots enabled. Results use a separate directory under `${JEPAWM_LOGS}/robocasa_local_screen`.
-
-The visualization wrapper defaults to `/mnt/c/Users/antoi/Documents/Projects/Git/jepa-imagine/jepa_wm_droid.pth.tar` for every VJEPA config. Override it with `--checkpoint`; provide a local path or a URL. Relative local paths are resolved from the workspace root or `jepa-wms`.
-
-Run from the workspace root:
+Visualization helper (optional):
 
 ```bash
-conda activate jepa-wms
-python visualize_robocasa_one_trajectory.py \
-  --agent vjepa \
-  --eval-config configs/evals/simu_env_planning/rcasa_custom/jepa-wm/place_L2_cem_sourcedset_H3_nas1_maxnorm005_scaleact_repeat5_fskip5_max60_ctxt2_local_screen.yaml \
-  --n 5 --device cuda:0
+python visualize_robocasa_one_trajectory.py --agent expert --n 1
 ```
 
-To choose a different local checkpoint, add `--checkpoint checkpoints/another-model.pth.tar`.
+## Guardrails
 
-To time one pilot episode before running all five, change `--n 5` to `--n 1`. A small pilot is directional evidence only; use the original evaluation budget for benchmark-quality results. Optional plots add runtime and disk I/O.
-
-## Full Evaluation
-
-The original YAML specifies 32 episodes. To run all of them, pass `--n 32` because the visualization wrapper's default is one episode:
-
-```bash
-python visualize_robocasa_one_trajectory.py \
-  --agent vjepa \
-  --eval-config configs/evals/simu_env_planning/rcasa_custom/jepa-wm/place_L2_cem_sourcedset_H3_nas1_maxnorm005_scaleact_repeat5_fskip5_max60_ctxt2.yaml \
-  --n 32 --device cuda:0
-```
-
-At the observed laptop rate, the full original budget could take on the order of 54 days. Use a faster GPU for that run and benchmark one episode first.
+- Feature branches + PRs; no direct `main`
+- No silent expert-goal fallback when evaluating generated goals; keep `normalize_action: false`
+- Prefer YAML for sweeps
