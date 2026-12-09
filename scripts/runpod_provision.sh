@@ -18,6 +18,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 JEPA_LOCAL_ROOT="${JEPA_LOCAL_ROOT:-$REPO_ROOT}"
 
+# Load repo-local secrets if present (gitignored .env).
+if [[ -f "$REPO_ROOT/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$REPO_ROOT/.env"
+  set +a
+fi
+
 RUNPOD_GPU_ID="${RUNPOD_GPU_ID:-NVIDIA A100 80GB PCIe}"
 RUNPOD_VOLUME_NAME="${RUNPOD_VOLUME_NAME:-jepa-imagine}"
 RUNPOD_VOLUME_SIZE_GB="${RUNPOD_VOLUME_SIZE_GB:-200}"

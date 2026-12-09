@@ -17,6 +17,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
+if [[ -f "$ROOT/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$ROOT/.env"
+  set +a
+fi
+
 ENV_NAME="${JEPA_CONDA_ENV_NAME:-jepa-wms}"
 CKPT_URL="${JEPA_WM_CKPT_URL:-https://dl.fbaipublicfiles.com/jepa-wms/droid_jepa-wm_noprop.pth.tar}"
 CKPT_PATH="$ROOT/checkpoints/jepa_wm_droid.pth.tar"
