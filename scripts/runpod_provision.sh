@@ -26,7 +26,9 @@ if [[ -f "$REPO_ROOT/.env" ]]; then
   set +a
 fi
 
-RUNPOD_GPU_ID="${RUNPOD_GPU_ID:-NVIDIA A100 80GB PCIe}"
+# Default: 48GB A40 is enough for Wan5B+offload + JEPA-WM CEM and much cheaper than A100.
+# Override e.g. RUNPOD_GPU_ID="NVIDIA GeForce RTX 4090" (24GB) or "NVIDIA A100 80GB PCIe".
+RUNPOD_GPU_ID="${RUNPOD_GPU_ID:-NVIDIA A40}"
 RUNPOD_VOLUME_NAME="${RUNPOD_VOLUME_NAME:-jepa-imagine}"
 RUNPOD_VOLUME_SIZE_GB="${RUNPOD_VOLUME_SIZE_GB:-200}"
 RUNPOD_DATACENTER="${RUNPOD_DATACENTER:-}"
@@ -231,7 +233,9 @@ Volume id  : $VOLUME_ID
 SSH        : $SSH_CMD
 
 Next evals on the pod:
-  bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh prompt-compare-outcome --video-model-profile wan22_ti2v_5b
+  bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh model-compare --video-model-profile wan22_ti2v_5b
+  bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh prompt-compare-physics --video-model-profile wan22_ti2v_5b
   bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh paper-expert
   bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh runpod --video-model-profile wan22_ti2v_5b
+  bash /workspace/jepa-imagine/scripts/runpod_run_eval.sh lookahead20 --video-model-profile wan22_ti2v_5b
 EOF
