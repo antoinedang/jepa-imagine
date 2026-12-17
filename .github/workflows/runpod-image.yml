@@ -1,4 +1,4 @@
-# Build the RunPod Pod image with OS deps prebaked (no multi-hour apt on fresh pods).
+# Build the slim RunPod Pod image (CUDA runtime + OS deps) and push to GHCR.
 name: runpod-image
 
 on:
@@ -19,9 +19,15 @@ env:
 jobs:
   build-push:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # Belt-and-suspenders: ubuntu-latest is tight; free unused toolchains.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/powershell || true
+          df -h
 
       - uses: docker/setup-buildx-action@v3
 
