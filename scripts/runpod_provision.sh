@@ -33,7 +33,8 @@ RUNPOD_VOLUME_NAME="${RUNPOD_VOLUME_NAME:-jepa-imagine}"
 RUNPOD_VOLUME_SIZE_GB="${RUNPOD_VOLUME_SIZE_GB:-200}"
 RUNPOD_DATACENTER="${RUNPOD_DATACENTER:-}"
 RUNPOD_POD_NAME="${RUNPOD_POD_NAME:-jepa-imagine}"
-RUNPOD_IMAGE="${RUNPOD_IMAGE:-runpod/pytorch:2.8.0-py3.11-cuda12.8.1-cudnn-devel-ubuntu22.04}"
+# Prefer OS-deps-prebaked image (see scripts/Dockerfile.runpod + runpod-image workflow).
+RUNPOD_IMAGE="${RUNPOD_IMAGE:-ghcr.io/antoinedang/jepa-imagine-runpod:cu128}"
 RUNPOD_CONTAINER_DISK_GB="${RUNPOD_CONTAINER_DISK_GB:-40}"
 DO_SMOKE=0
 

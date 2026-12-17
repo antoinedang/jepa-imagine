@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Idempotent Runpod bootstrap for JEPA Imagine (plan A).
 #
-# Caches the conda env + pip/uv/HF/torch caches on the Network Volume so a new
-# pod only reinstalls when dependency fingerprints change.
+# What lives on the Network Volume (/workspace) across pods:
+#   conda env, uv binary, pip/uv/HF/torch caches, repo, ckpt, DINO, RoboCasa assets/data
+#
+# What does NOT (fresh container rootfs every pod):
+#   apt packages under /usr — that was the multi-hour tax. Prefer image
+#   scripts/Dockerfile.runpod (system deps baked in). Bootstrap only apt-installs
+#   *missing* packages with --no-upgrade; skips entirely when already present.
 #
 # Required for a clean machine:
 #   GH_TOKEN / GITHUB_TOKEN  — parent repo antoinedang/jepa-imagine is private
@@ -10,6 +15,7 @@
 # Optional:
 #   DINOV3_VITL_URL          — Meta gated DINOv3 ViT-L weight URL (else upload weights)
 #   JEPA_WM_CKPT_URL         — override JEPA-WM checkpoint URL
+#   JEPA_SKIP_APT=1          — never touch apt (use with a prebaked image)
 #
 # Usage (on a Runpod PyTorch template with volume at /workspace):
 #   export GH_TOKEN=... HF_TOKEN=...
@@ -107,23 +113,85 @@ ensure_repo() {
   cd "$JEPA_IMAGINE_ROOT"
 }
 
+log_ts() {
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*"
+}
+
+pkg_installed() {
+  dpkg -s "$1" >/dev/null 2>&1
+}
+
 ensure_system_packages() {
-  if command -v apt-get >/dev/null 2>&1; then
-    sudo apt-get update -y
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      python3-dev build-essential git curl wget ffmpeg \
-      libglib2.0-0 libgl1 libopengl0 \
-      || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      python3-dev build-essential git curl wget ffmpeg \
-      libglib2.0-0 libgl1-mesa-glx libopengl0 \
-      || true
+  if [[ "${JEPA_SKIP_APT:-}" == "1" ]]; then
+    log_ts "JEPA_SKIP_APT=1 — not touching apt"
+    return 0
   fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    return 0
+  fi
+  # Runpod containers are usually already root and often lack sudo.
+  local SUDO=""
+  if [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1; then
+    SUDO="sudo"
+  fi
+
+  # Only packages we actually need. Never apt-get upgrade — that was the
+  # multi-hour storm (update indexes → upgrade git and a huge dep tree).
+  local required=(python3-dev build-essential git curl wget ffmpeg libglib2.0-0)
+  local missing=()
+  local p
+  for p in "${required[@]}"; do
+    pkg_installed "$p" || missing+=("$p")
+  done
+  # libgl packaging differs across Ubuntu images
+  if ! pkg_installed libgl1 && ! pkg_installed libgl1-mesa-glx; then
+    missing+=(libgl1)
+  fi
+  if ! pkg_installed libopengl0; then
+    missing+=(libopengl0)
+  fi
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_ts "System packages already present — skipping apt"
+    return 0
+  fi
+
+  log_ts "apt installing missing only: ${missing[*]}"
+  $SUDO apt-get update -y
+  if ! DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y --no-install-recommends --no-upgrade "${missing[@]}"; then
+    # Older images may lack libgl1; fall back to mesa package name.
+    local fallback=()
+    for p in "${missing[@]}"; do
+      if [[ "$p" == "libgl1" ]]; then
+        fallback+=(libgl1-mesa-glx)
+      else
+        fallback+=("$p")
+      fi
+    done
+    DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y --no-install-recommends --no-upgrade "${fallback[@]}" || true
+  fi
+  log_ts "apt done"
 }
 
 ensure_uv() {
-  if ! command -v uv >/dev/null 2>&1; then
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    export PATH="$HOME/.local/bin:$PATH"
+  # Prefer a volume-persistent uv so we do not re-download on every pod.
+  local vol_bin="$JEPA_WORKSPACE/bin"
+  mkdir -p "$vol_bin"
+  export PATH="$vol_bin:$HOME/.local/bin:$PATH"
+  if [[ -x "$vol_bin/uv" ]]; then
+    return 0
+  fi
+  if command -v uv >/dev/null 2>&1; then
+    # Copy whatever is on PATH onto the volume once.
+    cp -f "$(command -v uv)" "$vol_bin/uv" 2>/dev/null || true
+    [[ -x "$vol_bin/uv" ]] && return 0
+  fi
+  log_ts "Installing uv onto volume at $vol_bin ..."
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  if command -v uv >/dev/null 2>&1; then
+    cp -f "$(command -v uv)" "$vol_bin/uv"
+    chmod +x "$vol_bin/uv"
   fi
 }
 
@@ -145,6 +213,9 @@ ensure_conda_env() {
     # shellcheck disable=SC1091
     source "$(conda info --base)/etc/profile.d/conda.sh"
   fi
+  # Recent Miniconda requires accepting Anaconda ToS before create/install.
+  conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main 2>/dev/null || true
+  conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r 2>/dev/null || true
   conda create -y -p "$JEPA_CONDA_ENV" python=3.10 ffmpeg -c conda-forge
 }
 
@@ -188,6 +259,15 @@ install_python_packages() {
   cd ..
 }
 
+# Always run after env activate — fingerprint skip must not leave these missing.
+ensure_critical_runtime_deps() {
+  ensure_uv
+  export PATH="$HOME/.local/bin:$PATH"
+  # ftfy: Wan Diffusers prompt cleaning. torchmetrics: DINOv3 hubconf -> eval.utils.
+  echo "Ensuring critical runtime deps (ftfy, torchmetrics) ..."
+  uv pip install ftfy torchmetrics
+}
+
 ensure_dinov3() {
   local dinov3_dir="$JEPA_IMAGINE_ROOT/dinov3"
   if [[ ! -f "$dinov3_dir/hubconf.py" ]]; then
@@ -218,22 +298,49 @@ ensure_dinov3() {
 
 ensure_assets() {
   local assets_dir="$HOME/.robocasa"
+  local pkg_assets="$JEPA_IMAGINE_ROOT/robocasa/robocasa/models/assets"
+  # S3/preseed layout: /workspace/robocasa_models_assets/{textures,fixtures,objects,generative_textures}
+  local preseed="$JEPA_WORKSPACE/robocasa_models_assets"
+  if [[ -d "$preseed/textures" || -d "$preseed/fixtures" ]]; then
+    echo "Linking S3-preseeding RoboCasa assets from $preseed into package path ..."
+    mkdir -p "$pkg_assets" "$pkg_assets/objects"
+    for name in textures fixtures generative_textures; do
+      if [[ -d "$preseed/$name" ]]; then
+        rm -rf "$pkg_assets/$name"
+        ln -sfn "$preseed/$name" "$pkg_assets/$name"
+      fi
+    done
+    if [[ -d "$preseed/objects" ]]; then
+      for src in "$preseed/objects"/*; do
+        [[ -d "$src" ]] || continue
+        base="$(basename "$src")"
+        rm -rf "$pkg_assets/objects/$base"
+        ln -sfn "$src" "$pkg_assets/objects/$base"
+      done
+    fi
+    mkdir -p "$JEPA_WORKSPACE/robocasa_assets"
+    # Preflight looks for ~/.robocasa/models or robocasa_assets/models
+    ln -sfn "$pkg_assets" "$JEPA_WORKSPACE/robocasa_assets/models"
+    ln -sfn "$JEPA_WORKSPACE/robocasa_assets" "$assets_dir"
+  fi
   if [[ -d "$JEPA_WORKSPACE/robocasa_assets" ]]; then
     mkdir -p "$HOME"
     ln -sfn "$JEPA_WORKSPACE/robocasa_assets" "$assets_dir"
   fi
-  if [[ ! -d "$assets_dir/models" ]] && [[ ! -d "$JEPA_WORKSPACE/robocasa_assets/models" ]]; then
+  if [[ ! -d "$pkg_assets/textures" ]] && [[ ! -d "$assets_dir/models" ]] && [[ ! -d "$JEPA_WORKSPACE/robocasa_assets/models" ]]; then
     echo "Downloading RoboCasa kitchen assets onto the volume (one-time, ~20GB) ..."
     mkdir -p "$JEPA_WORKSPACE/robocasa_assets"
     ln -sfn "$JEPA_WORKSPACE/robocasa_assets" "$assets_dir"
     cd "$JEPA_IMAGINE_ROOT/robocasa"
     python robocasa/scripts/download_kitchen_assets.py
-    python robocasa/scripts/setup_macros.py || true
     cd "$JEPA_IMAGINE_ROOT"
   else
     echo "RoboCasa assets already present — skipping download"
     ln -sfn "$JEPA_WORKSPACE/robocasa_assets" "$HOME/.robocasa" 2>/dev/null || true
   fi
+  # Never call setup_macros.py interactively — it blocks on "overwrite? (y/n)"
+  # when macros_private.py already exists (killed the model-compare pod for ~2h).
+  ensure_robocasa_macros_private
 
   if [[ "$(file_size "$CKPT_PATH")" -lt "$MIN_CKPT_BYTES" ]]; then
     download_with_min_size "$CKPT_URL" "$CKPT_PATH" "$MIN_CKPT_BYTES"
@@ -258,6 +365,21 @@ ensure_assets() {
   else
     echo "Dataset directory present — skipping robocasa download"
   fi
+}
+
+ensure_robocasa_macros_private() {
+  local macros_private="$JEPA_IMAGINE_ROOT/robocasa/robocasa/macros_private.py"
+  local macros_src="$JEPA_IMAGINE_ROOT/robocasa/robocasa/macros.py"
+  if [[ -f "$macros_private" ]]; then
+    echo "robocasa macros_private.py already present — skipping setup_macros"
+    return 0
+  fi
+  if [[ ! -f "$macros_src" ]]; then
+    echo "WARN: $macros_src missing; cannot create macros_private.py" >&2
+    return 0
+  fi
+  echo "Creating robocasa macros_private.py (non-interactive)"
+  cp -f "$macros_src" "$macros_private"
 }
 
 write_macros() {
@@ -288,10 +410,13 @@ EOF
 }
 
 main() {
+  log_ts "bootstrap start"
   ensure_repo
+  log_ts "repo ready"
   ensure_system_packages
   ensure_conda_env
   activate_env
+  log_ts "conda env ready"
 
   local fp
   fp="$(cd "$JEPA_IMAGINE_ROOT" && JEPAWM_HOME="$JEPA_IMAGINE_ROOT" fingerprint_deps)"
@@ -300,10 +425,10 @@ main() {
     local old
     old="$(cat "$MARKER_FILE")"
     if [[ "$old" == "$fp" ]]; then
-      echo "Dependency fingerprint unchanged ($fp) — skipping pip installs"
+      log_ts "Dependency fingerprint unchanged ($fp) — skipping pip installs"
       need_install=0
     else
-      echo "Fingerprint changed ($old -> $fp) — reinstalling Python packages"
+      log_ts "Fingerprint changed ($old -> $fp) — reinstalling Python packages"
     fi
   fi
 
@@ -312,10 +437,14 @@ main() {
     echo "$fp" > "$MARKER_FILE"
   fi
 
+  # Outside fingerprint gate: cached envs previously skipped pyproject bumps for these.
+  ensure_critical_runtime_deps
+
   write_macros
   ensure_dinov3
   ensure_assets
   write_macros
+  log_ts "bootstrap ready"
   print_ready
 }
 

@@ -22,6 +22,8 @@ export PIP_CACHE_DIR="${PIP_CACHE_DIR:-$JEPA_CACHE_ROOT/pip}"
 export HF_HOME="${HF_HOME:-$JEPA_CACHE_ROOT/huggingface}"
 export TORCH_HOME="${TORCH_HOME:-$JEPA_CACHE_ROOT/torch}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$JEPA_CACHE_ROOT/xdg}"
+# Volume-persistent tools (uv binary lives here after first bootstrap).
+export PATH="$JEPA_WORKSPACE/bin:${PATH:-}"
 
 # Headless MuJoCo on GPU pods.
 export MUJOCO_GL="${MUJOCO_GL:-egl}"
