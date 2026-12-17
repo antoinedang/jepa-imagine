@@ -70,22 +70,8 @@ if torch.cuda.is_available():
 PY
 ok "core Python imports (incl. ftfy, torchmetrics)"
 
-# Prove robocasa setup_macros cannot block us: closed stdin + existing file.
-# If someone reintroduces calling it without a skip, this times out.
-if command -v timeout >/dev/null 2>&1; then
-  set +e
-  timeout --foreground 5 env -u PYTHONSTARTUP \
-    python "$JEPA_IMAGINE_ROOT/robocasa/robocasa/scripts/setup_macros.py" </dev/null >/tmp/jepa_macros_probe.out 2>&1
-  rc=$?
-  set -e
-  if [[ "$rc" -eq 124 ]]; then
-    fail "robocasa setup_macros.py hung on stdin (interactive overwrite) — bootstrap must not call it when macros_private exists"
-  fi
-  # rc 0 = overwrote (bad if it waited); non-zero exit() after 'n' default from empty input is OK
-  ok "setup_macros probe exited $rc within 5s (no hang)"
-else
-  echo "NOTE: timeout not available; skipped setup_macros hang probe"
-fi
+# Do NOT invoke robocasa setup_macros.py here — it uses input() and can block
+# under SSH TTYs. Bootstrap must create macros_private via cp (checked above).
 
 if [[ "${JEPA_SKIP_APT:-}" == "1" ]]; then
   ok "JEPA_SKIP_APT=1 (prebaked image path)"
