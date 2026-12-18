@@ -23,7 +23,7 @@ export HF_HOME="${HF_HOME:-$JEPA_CACHE_ROOT/huggingface}"
 export TORCH_HOME="${TORCH_HOME:-$JEPA_CACHE_ROOT/torch}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$JEPA_CACHE_ROOT/xdg}"
 # Volume-persistent tools (uv binary lives here after first bootstrap).
-export PATH="$JEPA_WORKSPACE/bin:${PATH:-}"
+export PATH="$JEPA_WORKSPACE/bin:$JEPA_WORKSPACE/miniconda3/bin:${PATH:-}"
 
 # Headless MuJoCo on GPU pods.
 export MUJOCO_GL="${MUJOCO_GL:-egl}"
@@ -41,13 +41,10 @@ mkdir -p \
   "$XDG_CACHE_HOME" \
   "$(dirname "$JEPA_CONDA_ENV")"
 
-if [[ -f "$JEPA_CONDA_ENV/bin/activate" ]]; then
-  # shellcheck disable=SC1091
-  source "$JEPA_CONDA_ENV/bin/activate"
-elif command -v conda >/dev/null 2>&1; then
-  # shellcheck disable=SC1091
-  source "$(conda info --base)/etc/profile.d/conda.sh"
-  conda activate "$JEPA_CONDA_ENV" 2>/dev/null || true
+# Activate by PATH: `conda activate` can fail silently and leave base python first.
+if [[ -x "$JEPA_CONDA_ENV/bin/python" ]]; then
+  export CONDA_PREFIX="$JEPA_CONDA_ENV"
+  export PATH="$JEPA_CONDA_ENV/bin:$PATH"
 fi
 
 echo "JEPAWM_HOME=$JEPAWM_HOME"
