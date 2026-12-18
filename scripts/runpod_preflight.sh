@@ -50,6 +50,13 @@ ok "DINOv3 weights present"
   || fail "RoboCasa kitchen assets missing under ~/.robocasa or $JEPA_WORKSPACE/robocasa_assets"
 ok "RoboCasa assets present"
 
+# Fixture meshes are gitignored; a robocasa checkout/reset replaces the fixtures symlink with
+# tracked XML only, and every kitchen load then fails on a missing .obj.
+PKG_ASSETS="$JEPA_IMAGINE_ROOT/robocasa/robocasa/models/assets"
+[[ -n "$(find -L "$PKG_ASSETS/fixtures" -name '*.obj' -print -quit 2>/dev/null)" ]] \
+  || fail "RoboCasa fixture meshes missing under $PKG_ASSETS/fixtures (re-run runpod_bootstrap.sh to relink)"
+ok "RoboCasa fixture meshes present"
+
 [[ -d "$JEPAWM_DSET/robocasa" ]] || fail "RoboCasa dataset missing under $JEPAWM_DSET/robocasa"
 ok "RoboCasa dataset present"
 
@@ -60,9 +67,16 @@ import diffusers
 import robosuite
 import robocasa
 
-for mod in ("ftfy", "torchmetrics"):
+for mod in ("ftfy", "torchmetrics", "sentencepiece"):
     importlib.import_module(mod)
     print("import_ok", mod)
+
+from transformers.convert_slow_tokenizer import import_protobuf
+
+# SentencePiece tokenizers (CogVideoX/LTX T5) fall back to a broken tiktoken path if this fails,
+# e.g. when robocasa's tianshou pin downgrades protobuf below transformers' gencode version.
+import_protobuf()
+print("import_ok transformers sentencepiece protobuf")
 
 print("torch", torch.__version__, "cuda", torch.cuda.is_available())
 if torch.cuda.is_available():
