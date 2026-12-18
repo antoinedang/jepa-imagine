@@ -60,9 +60,16 @@ import diffusers
 import robosuite
 import robocasa
 
-for mod in ("ftfy", "torchmetrics"):
+for mod in ("ftfy", "torchmetrics", "sentencepiece"):
     importlib.import_module(mod)
     print("import_ok", mod)
+
+import google.protobuf
+
+# transformers 5 needs protobuf>=4 to convert SentencePiece tokenizers (CogVideoX T5).
+if int(google.protobuf.__version__.split(".")[0]) < 4:
+    raise SystemExit(f"protobuf {google.protobuf.__version__} too old (robocasa's tianshou pin downgraded it)")
+print("protobuf", google.protobuf.__version__)
 
 print("torch", torch.__version__, "cuda", torch.cuda.is_available())
 if torch.cuda.is_available():

@@ -263,8 +263,10 @@ ensure_critical_runtime_deps() {
   ensure_uv
   export PATH="$HOME/.local/bin:$PATH"
   # ftfy: Wan Diffusers prompt cleaning. torchmetrics: DINOv3 hubconf -> eval.utils.
-  echo "Ensuring critical runtime deps (ftfy, torchmetrics) ..."
-  uv pip install ftfy torchmetrics
+  # protobuf: robocasa pins tianshou==0.4.10 (protobuf~=3.19), which downgrades the jepa-wms pin;
+  # transformers 5 then cannot convert SentencePiece tokenizers (CogVideoX T5) and wandb breaks.
+  echo "Ensuring critical runtime deps (ftfy, torchmetrics, protobuf) ..."
+  uv pip install ftfy torchmetrics "protobuf==6.33.5"
 }
 
 ensure_dinov3() {
