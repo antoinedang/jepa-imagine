@@ -64,12 +64,12 @@ for mod in ("ftfy", "torchmetrics", "sentencepiece"):
     importlib.import_module(mod)
     print("import_ok", mod)
 
-import google.protobuf
+from transformers.convert_slow_tokenizer import import_protobuf
 
-# transformers 5 needs protobuf>=4 to convert SentencePiece tokenizers (CogVideoX T5).
-if int(google.protobuf.__version__.split(".")[0]) < 4:
-    raise SystemExit(f"protobuf {google.protobuf.__version__} too old (robocasa's tianshou pin downgraded it)")
-print("protobuf", google.protobuf.__version__)
+# SentencePiece tokenizers (CogVideoX/LTX T5) fall back to a broken tiktoken path if this fails,
+# e.g. when robocasa's tianshou pin downgrades protobuf below transformers' gencode version.
+import_protobuf()
+print("import_ok transformers sentencepiece protobuf")
 
 print("torch", torch.__version__, "cuda", torch.cuda.is_available())
 if torch.cuda.is_available():
