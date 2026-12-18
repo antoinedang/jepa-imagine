@@ -50,6 +50,13 @@ ok "DINOv3 weights present"
   || fail "RoboCasa kitchen assets missing under ~/.robocasa or $JEPA_WORKSPACE/robocasa_assets"
 ok "RoboCasa assets present"
 
+# Fixture meshes are gitignored; a robocasa checkout/reset replaces the fixtures symlink with
+# tracked XML only, and every kitchen load then fails on a missing .obj.
+PKG_ASSETS="$JEPA_IMAGINE_ROOT/robocasa/robocasa/models/assets"
+[[ -n "$(find -L "$PKG_ASSETS/fixtures" -name '*.obj' -print -quit 2>/dev/null)" ]] \
+  || fail "RoboCasa fixture meshes missing under $PKG_ASSETS/fixtures (re-run runpod_bootstrap.sh to relink)"
+ok "RoboCasa fixture meshes present"
+
 [[ -d "$JEPAWM_DSET/robocasa" ]] || fail "RoboCasa dataset missing under $JEPAWM_DSET/robocasa"
 ok "RoboCasa dataset present"
 

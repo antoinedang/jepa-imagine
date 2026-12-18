@@ -43,6 +43,15 @@ if [[ "$RUN_SMOKE" == 1 ]]; then
     say "==== SMOKE FAILED — not starting model compare ===="
     exit 1
   fi
+else
+  # Always re-run bootstrap: a git checkout/reset of robocasa replaces the asset symlinks
+  # (e.g. fixtures/) with tracked dirs that lack the gitignored meshes.
+  say "==== BOOTSTRAP + PREFLIGHT ===="
+  if ! timeout --foreground -v 900 bash "$SCRIPT_DIR/runpod_bootstrap.sh" \
+    || ! bash "$SCRIPT_DIR/runpod_preflight.sh"; then
+    say "==== BOOTSTRAP/PREFLIGHT FAILED — not starting model compare ===="
+    exit 1
+  fi
 fi
 
 cd "$ROOT/jepa-wms"
