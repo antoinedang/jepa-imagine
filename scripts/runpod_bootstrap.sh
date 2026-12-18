@@ -220,20 +220,15 @@ ensure_conda_env() {
 }
 
 activate_env() {
-  if [[ -f "$JEPA_CONDA_ENV/bin/activate" ]]; then
-    # shellcheck disable=SC1091
-    source "$JEPA_CONDA_ENV/bin/activate"
-  elif command -v conda >/dev/null 2>&1; then
-    # shellcheck disable=SC1091
-    source "$(conda info --base)/etc/profile.d/conda.sh"
-    conda activate "$JEPA_CONDA_ENV"
-  else
-    # Slim image has no system conda; a prefix env works by PATH alone.
-    export CONDA_PREFIX="$JEPA_CONDA_ENV"
-    export PATH="$JEPA_CONDA_ENV/bin:$PATH"
-  fi
+  # Activate by PATH: `conda activate` can fail silently and leave base python first.
+  export CONDA_PREFIX="$JEPA_CONDA_ENV"
+  export PATH="$JEPA_CONDA_ENV/bin:$PATH"
   hash -r
   python -V
+  if [[ "$(command -v python)" != "$JEPA_CONDA_ENV/bin/python" ]]; then
+    echo "ERROR: python resolves to $(command -v python), expected $JEPA_CONDA_ENV/bin/python" >&2
+    exit 1
+  fi
 }
 
 install_python_packages() {

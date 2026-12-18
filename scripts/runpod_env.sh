@@ -41,14 +41,8 @@ mkdir -p \
   "$XDG_CACHE_HOME" \
   "$(dirname "$JEPA_CONDA_ENV")"
 
-if [[ -f "$JEPA_CONDA_ENV/bin/activate" ]]; then
-  # shellcheck disable=SC1091
-  source "$JEPA_CONDA_ENV/bin/activate"
-elif command -v conda >/dev/null 2>&1; then
-  # shellcheck disable=SC1091
-  source "$(conda info --base)/etc/profile.d/conda.sh"
-  conda activate "$JEPA_CONDA_ENV" 2>/dev/null || true
-elif [[ -x "$JEPA_CONDA_ENV/bin/python" ]]; then
+# Activate by PATH: `conda activate` can fail silently and leave base python first.
+if [[ -x "$JEPA_CONDA_ENV/bin/python" ]]; then
   export CONDA_PREFIX="$JEPA_CONDA_ENV"
   export PATH="$JEPA_CONDA_ENV/bin:$PATH"
 fi
