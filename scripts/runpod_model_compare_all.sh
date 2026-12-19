@@ -17,11 +17,15 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 RUN_SMOKE=0
 TIMEOUT="3h"
+EPHEMERAL_HF_CACHE=""
 PROFILES=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --smoke) RUN_SMOKE=1; shift ;;
     --timeout) TIMEOUT="${2:?}"; shift 2 ;;
+    # Download model weights to this (container-disk) dir and delete them after each profile,
+    # for models too large to keep on the network volume.
+    --ephemeral-hf-cache) EPHEMERAL_HF_CACHE="${2:?}"; shift 2 ;;
     *) PROFILES+=("$1"); shift ;;
   esac
 done
@@ -55,6 +59,11 @@ else
 fi
 
 cd "$ROOT/jepa-wms"
+if [[ -n "$EPHEMERAL_HF_CACHE" ]]; then
+  mkdir -p "$EPHEMERAL_HF_CACHE"
+  export HF_HUB_CACHE="$EPHEMERAL_HF_CACHE"
+  say "Model weights go to ephemeral HF cache $HF_HUB_CACHE ($(df -h --output=avail "$HF_HUB_CACHE" | tail -1) free)"
+fi
 fail=0
 for p in "${PROFILES[@]}"; do
   if [[ -f "$STATUS_DIR/$p.done" ]]; then
@@ -78,6 +87,9 @@ for p in "${PROFILES[@]}"; do
     say "==== MODEL_COMPARE_FAIL $p rc=$rc (124=timeout); tail: ===="
     tail -n 20 "$console"
     fail=1
+  fi
+  if [[ -n "$EPHEMERAL_HF_CACHE" ]]; then
+    rm -rf "${EPHEMERAL_HF_CACHE:?}"/models--*
   fi
 done
 say "==== ALL_MODEL_COMPARES_DONE fail=$fail ===="
