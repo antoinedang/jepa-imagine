@@ -265,8 +265,9 @@ ensure_critical_runtime_deps() {
   # ftfy: Wan Diffusers prompt cleaning. torchmetrics: DINOv3 hubconf -> eval.utils.
   # protobuf: robocasa pins tianshou==0.4.10 (protobuf~=3.19), which downgrades the jepa-wms pin;
   # transformers 5 then cannot convert SentencePiece tokenizers (CogVideoX/LTX T5) and wandb breaks.
-  echo "Ensuring critical runtime deps (ftfy, torchmetrics, protobuf) ..."
-  uv pip install ftfy torchmetrics "protobuf>=7,<8"
+  # cosmos-guardrail: NVIDIA's required safety checker for the Diffusers Cosmos pipelines.
+  echo "Ensuring critical runtime deps (ftfy, torchmetrics, protobuf, cosmos-guardrail) ..."
+  uv pip install ftfy torchmetrics "protobuf>=7,<8" "cosmos-guardrail>=0.3.2"
 }
 
 ensure_dinov3() {
