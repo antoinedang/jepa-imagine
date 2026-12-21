@@ -274,6 +274,10 @@ ensure_critical_runtime_deps() {
   uv pip install ftfy torchmetrics "protobuf>=7,<8" better-profanity "nltk>=3.9.1" "peft>=0.14.0" \
     "attrs>=25.1.0" imageio-ffmpeg "numpy==$numpy_pin"
   uv pip install --no-deps "cosmos-guardrail>=0.3.2" "retinaface-py>=0.0.2" "scikit-image==0.25.2"
+  # The guardrail's text filter tokenizes with NLTK. NLTK refuses to read data from a group/world-
+  # writable directory (the network volume is one), so it goes on the private container disk.
+  mkdir -p "$HOME/nltk_data" && chmod 700 "$HOME/nltk_data"
+  python -c "import nltk; [nltk.download(p, download_dir='$HOME/nltk_data', quiet=True) for p in ('punkt_tab', 'punkt', 'averaged_perceptron_tagger_eng', 'wordnet')]; nltk.data.find('tokenizers/punkt_tab')"
 }
 
 ensure_dinov3() {
