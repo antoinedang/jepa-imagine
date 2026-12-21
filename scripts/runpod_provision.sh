@@ -35,6 +35,9 @@ RUNPOD_DATACENTER="${RUNPOD_DATACENTER:-}"
 RUNPOD_POD_NAME="${RUNPOD_POD_NAME:-jepa-imagine}"
 # Prefer OS-deps-prebaked image (see scripts/Dockerfile.runpod + runpod-image workflow).
 RUNPOD_IMAGE="${RUNPOD_IMAGE:-ghcr.io/antoinedang/jepa-imagine-runpod:cu128}"
+# The GHCR image is private: without a valid registry auth (`runpodctl registry list`) pods exit
+# instantly, and with a stale token they hang in "initializing" while billing.
+RUNPOD_REGISTRY_AUTH_ID="${RUNPOD_REGISTRY_AUTH_ID:-}"
 RUNPOD_CONTAINER_DISK_GB="${RUNPOD_CONTAINER_DISK_GB:-40}"
 DO_SMOKE=0
 
@@ -122,6 +125,10 @@ echo "Using network volume: $VOLUME_ID"
 DC_ARGS=()
 if [[ -n "$RUNPOD_DATACENTER" ]]; then
   DC_ARGS=(--data-center-ids "$RUNPOD_DATACENTER")
+fi
+if [[ "$RUNPOD_IMAGE" == ghcr.io/* ]]; then
+  need_env RUNPOD_REGISTRY_AUTH_ID
+  DC_ARGS+=(--registry-auth-id "$RUNPOD_REGISTRY_AUTH_ID")
 fi
 
 echo "=== Creating GPU pod ($RUNPOD_GPU_ID) ==="
