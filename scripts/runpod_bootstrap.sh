@@ -265,9 +265,15 @@ ensure_critical_runtime_deps() {
   # ftfy: Wan Diffusers prompt cleaning. torchmetrics: DINOv3 hubconf -> eval.utils.
   # protobuf: robocasa pins tianshou==0.4.10 (protobuf~=3.19), which downgrades the jepa-wms pin;
   # transformers 5 then cannot convert SentencePiece tokenizers (CogVideoX/LTX T5) and wandb breaks.
-  # cosmos-guardrail: NVIDIA's required safety checker for the Diffusers Cosmos pipelines.
-  echo "Ensuring critical runtime deps (ftfy, torchmetrics, protobuf, cosmos-guardrail) ..."
-  uv pip install ftfy torchmetrics "protobuf>=7,<8" "cosmos-guardrail>=0.3.2"
+  # cosmos-guardrail: NVIDIA's required safety checker for the Diffusers Cosmos pipelines. Its metadata
+  # asks for numpy>=1.26 / scikit-image>=0.25.2, which drags numpy to 2.x and breaks robosuite's pinned
+  # numba; it runs fine on numpy 1.23, so install it and retinaface/scikit-image without dep resolution.
+  local numpy_pin
+  numpy_pin="$(python -c 'import numpy; print(numpy.__version__)')"
+  echo "Ensuring critical runtime deps (ftfy, torchmetrics, protobuf, cosmos-guardrail; numpy==$numpy_pin) ..."
+  uv pip install ftfy torchmetrics "protobuf>=7,<8" better-profanity "nltk>=3.9.1" "peft>=0.14.0" \
+    "attrs>=25.1.0" imageio-ffmpeg "numpy==$numpy_pin"
+  uv pip install --no-deps "cosmos-guardrail>=0.3.2" "retinaface-py>=0.0.2" "scikit-image==0.25.2"
 }
 
 ensure_dinov3() {
