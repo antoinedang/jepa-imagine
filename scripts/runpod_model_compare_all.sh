@@ -3,7 +3,7 @@
 #
 # Launch detached so an SSH drop cannot kill it:
 #   nohup bash scripts/runpod_model_compare_all.sh [--smoke] [--timeout 3h] \
-#     [--tasks cab,sink,microwave,stove] [--episodes N] [profiles...] \
+#     [--tasks cab,sink,microwave,stove] [--prompts baseline,timeline] [--episodes N] [profiles...] \
 #     > /workspace/logs/model_compare_all.out 2>&1 < /dev/null &
 #
 # Each profile runs in its own Python process: a crash/OOM/timeout marks that profile
@@ -21,6 +21,7 @@ TIMEOUT="3h"
 EPHEMERAL_HF_CACHE=""
 TASKS=""
 EPISODES=""
+PROMPTS=""
 PROFILES=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -30,6 +31,9 @@ while [[ $# -gt 0 ]]; do
     # each (profile, task) is its own resumable unit. Omit for the PnPCounterTop model-compare preset.
     --tasks) TASKS="${2:?}"; shift 2 ;;
     --episodes) EPISODES="${2:?}"; shift 2 ;;
+    # Comma list of configs/video_generation/counter_to_x/prompts/<variant>.yaml overlays (needs --tasks);
+    # each (profile, task, variant) is its own resumable unit.
+    --prompts) PROMPTS="${2:?}"; shift 2 ;;
     # Download model weights to this (container-disk) dir and delete them after each profile,
     # for models too large to keep on the network volume.
     --ephemeral-hf-cache) EPHEMERAL_HF_CACHE="${2:?}"; shift 2 ;;
@@ -73,13 +77,27 @@ if [[ -n "$EPHEMERAL_HF_CACHE" ]]; then
 fi
 fail=0
 IFS=',' read -r -a TASK_LIST <<<"${TASKS:-_}"
+IFS=',' read -r -a PROMPT_LIST <<<"${PROMPTS:-_}"
+if [[ -n "$PROMPTS" && -z "$TASKS" ]]; then
+  say "--prompts needs --tasks"; exit 2
+fi
+for variant in "${PROMPT_LIST[@]}"; do
+  if [[ "$variant" != "_" && ! -f "$ROOT/jepa-wms/configs/video_generation/counter_to_x/prompts/${variant}.yaml" ]]; then
+    say "Unknown prompt variant $variant"; exit 2
+  fi
+done
 for p in "${PROFILES[@]}"; do
   for task in "${TASK_LIST[@]}"; do
+  for variant in "${PROMPT_LIST[@]}"; do
   unit="$p"
   eval_args=(model-compare --video-model-profile "$p")
   if [[ "$task" != "_" ]]; then
     unit="${p}@${task}"
     eval_args=(--fname "configs/video_generation/counter_to_x/${task}.yaml" --debug --video-model-profile "$p")
+  fi
+  if [[ "$variant" != "_" ]]; then
+    unit="${unit}@${variant}"
+    eval_args+=(--overlay "configs/video_generation/counter_to_x/prompts/${variant}.yaml")
   fi
   [[ -n "$EPISODES" ]] && eval_args+=(--eval-episodes "$EPISODES")
   if [[ -f "$STATUS_DIR/$unit.done" ]]; then
@@ -104,6 +122,7 @@ for p in "${PROFILES[@]}"; do
     tail -n 20 "$console"
     fail=1
   fi
+  done
   done
   # Weights are deleted only after every task of this profile, so they download once per profile.
   if [[ -n "$EPHEMERAL_HF_CACHE" ]]; then
