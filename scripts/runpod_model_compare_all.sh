@@ -89,7 +89,8 @@ for p in "${PROFILES[@]}"; do
     fail=1
   fi
   if [[ -n "$EPHEMERAL_HF_CACHE" ]]; then
-    rm -rf "${EPHEMERAL_HF_CACHE:?}"/models--*
+    # Xet downloads leave a top-level blobs/ dir that models--* globbing misses.
+    find "${EPHEMERAL_HF_CACHE:?}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   fi
 done
 say "==== ALL_MODEL_COMPARES_DONE fail=$fail ===="
