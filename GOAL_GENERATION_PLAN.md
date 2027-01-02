@@ -36,6 +36,33 @@ Still open relative to the stricter Phase 2 rules:
 4. RunPod paper-budget sweeps with stronger video models; local SVD/smoke is pipeline-only
 5. Match or approach paper success rates on the same RoboCasa evals
 
+## Ideas for Later (not scheduled)
+
+### Impossible-task prompts
+
+Ask for something the scene cannot satisfy, e.g. pick up an object that is not on the counter, or place
+into a fixture that is not there. A good imaginer should leave the scene alone (or show a failed search)
+instead of inventing a fake object in view. Worth a rating flag ("hallucinated object") and a small
+fixed set of impossible prompts per task. It is a safety property for planning too: a hallucinated goal
+frame sends the planner toward a state that cannot exist.
+
+### Dropping the single fixed external camera
+
+Failure seen in the counter-to-X screen: models finish the task off-camera (e.g. the cabinet is barely in
+view), which defeats imagination as a goal source. Options to get rid of the camera requirement:
+
+- **Robot-mounted 360° camera.** Render an equirectangular view from a camera on the robot base, so the
+  destination is always somewhere in view regardless of placement.
+- **Six cardinal views instead of one.** From that 360° camera (or directly from MuJoCo, since views can be
+  rendered artificially from the robot's pose), render 6 perspective views (front/back/left/right/up/down,
+  a cube map). Generate video per view, or one tiled video.
+- **Planning question (open).** The world model is trained on one external view. Options: plan in the view
+  that contains the destination; plan with a multi-view objective (sum of per-view latent distances);
+  or encode the cube map as one tiled frame. Each needs the WM to see that camera layout in training or
+  fine-tuning.
+- **World-model extrapolation (later).** Combine with a WorldLabs-style 3D world model that extrapolates
+  the scene beyond the frame, so off-frame destinations can still be imagined consistently.
+
 ## Verification
 
 - [ ] One-episode comparison: inspect conditioning, expert, generated, side-by-side

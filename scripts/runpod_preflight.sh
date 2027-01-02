@@ -67,7 +67,7 @@ import diffusers
 import robosuite
 import robocasa
 
-for mod in ("ftfy", "torchmetrics", "sentencepiece"):
+for mod in ("ftfy", "torchmetrics", "sentencepiece", "cosmos_guardrail"):
     importlib.import_module(mod)
     print("import_ok", mod)
 
